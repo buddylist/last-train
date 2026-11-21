@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>LAST TRAIN</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
+canvas{display:block;width:100vw;height:100vh}
+#led{position:fixed;top:0;left:0;right:0;height:44px;background:#0b0602;border-bottom:3px solid #222;color:#ff8a1c;
+ font:bold 22px/44px "Courier New",monospace;white-space:nowrap;overflow:hidden;text-shadow:0 0 6px #ff6a00;letter-spacing:2px}
+#led span{position:absolute;left:100%;}
+#hud{position:fixed;left:0;right:0;bottom:0;padding:10px 14px;color:#9a9;font:13px "Courier New",monospace;display:flex;gap:18px;align-items:center;background:linear-gradient(transparent,#000a)}
+#bar{flex:1;height:10px;background:#111;border:1px solid #333;position:relative}
+#bar i{position:absolute;top:-4px;width:2px;height:18px;background:#f33}
+#bar b{position:absolute;top:0;height:100%;background:#4a4;left:0}
+#msg{position:fixed;top:40%;left:0;right:0;text-align:center;color:#eee;font:bold 28px "Courier New",monospace;text-shadow:0 0 10px #000;pointer-events:none}
+#start{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#000;color:#ccc;font:15px "Courier New",monospace;text-align:center;gap:14px;cursor:pointer}
+#start h1{color:#ff8a1c;font-size:46px;letter-spacing:8px;margin:0;text-shadow:0 0 12px #ff6a00}
+</style></head><body>
+<canvas id=c></canvas>
+<div id=led><span id=ledt></span></div>
+<div id=hud><span id=spd>0 mph</span><div id=bar><b id=prog></b><i id=mark></i></div><span id=score>0 stops</span></div>
+<div id=msg></div>
+<div id=start><h1>LAST TRAIN</h1><div>you are driving the last train of the night.<br>it goes by itself. <b>hold</b> (mouse, finger, space) to brake.<br>stop with the front of the train on the red line.<br>the doors open. someone gets on. the sign says something.</div><div style="color:#ff8a1c">tap to start · sound on</div></div>
+<script>
+const cv=document.getElementById('c'),g=cv.getContext('2d');
+let W,H;function rs(){W=cv.width=innerWidth*devicePixelRatio;H=cv.height=innerHeight*devicePixelRatio}rs();addEventListener('resize',rs);
+const Q=new URLSearchParams(location.search),AUTO=Q.has('autopilot');
+const REAL=["Bedford Av","Lorimer St","Graham Av","Grand St","Montrose Av","Morgan Av","Jefferson St","DeKalb Av","Myrtle-Wyckoff Avs","Halsey St","Wilson Av","Broadway Junction","Atlantic Av","Sutter Av","Livonia Av","New Lots Av","East 105 St"];
+const ODD=["02:17 St","Guestbook Sq","Starfield Pkwy","Thirst Lake","Tailnet-Hub","Rolybot Plaza","Away Message Av","Last Swipe","Modal Av","Dancing Baby Jct","Under Construction","Visitor No. 000001"];
+let LINES=["stand clear of the closing doors","this train is not in service. it is going anyway","the next stop is a place you have been before","someone left a scarf on the seat. it is still warm","we are being held. nobody knows by what","the conductor is also tired","there are more stations than there used to be","please do not hold the doors. they are holding you"];
+fetch('lines.json').then(r=>r.json()).then(l=>{if(l&&l.length>5)LINES=l}).catch(()=>{});
+function stationName(i){return i%3==2?ODD[(i/3|0)%ODD.length]:REAL[i%REAL.length]}
+// track: stations every 700..1000m, platform 140m, stop mark 8m before platform end
+const ST=[];let p0=140;for(let i=0;i<400;i++){ST.push({a:p0,b:p0+140,mark:p0+132,name:stationName(i)});p0+=140+620+((i*397)%330)}
+const seg=2,F=0.9;
+const curveX=p=>38*Math.sin(p/420)+14*Math.sin(p/133+1),curveY=p=>3*Math.sin(p/510);
+const stAt=p=>{for(const s of ST){if(p<s.a-2)return null;if(p<=s.b+2)return s}return null};
+let s=0,v=0,braking=false,stopped=null,score=0,skipped=0,dwell=0,started=false,t0=0,ledQ=[],perfect=0;
+const msg=document.getElementById('msg');let msgT=0;function say(t,d=2.5){msg.textContent=t;msgT=d}
+// audio
+let A=null,hum,rumble,rg,noiseG;
+function audio(){A=new (window.AudioContext||window.webkitAudioContext)();const m=A.createGain();m.gain.value=.5;m.connect(A.destination);
+ hum=[55,110.5,164].map((f,i)=>{const o=A.createOscillator(),gg=A.createGain();o.frequency.value=f;gg.gain.value=[.05,.025,.01][i];o.connect(gg);gg.connect(m);o.start();return o});
+ const b=A.createBuffer(1,A.sampleRate*2,A.sampleRate),d=b.getChannelData(0);let l=0;for(let i=0;i<d.length;i++){l=(l+.02*(Math.random()*2-1))/1.02;d[i]=l*3}
+ const n=A.createBufferSource();n.buffer=b;n.loop=true;const f=A.createBiquadFilter();f.type='lowpass';f.frequency.value=400;noiseG=A.createGain();noiseG.gain.value=0;n.connect(f);f.connect(noiseG);noiseG.connect(m);n.start()}
+function clack(){if(!A)return;const o=A.createOscillator(),gg=A.createGain();o.type='square';o.frequency.value=70;gg.gain.setValueAtTime(.08,A.currentTime);gg.gain.exponentialRampToValueAtTime(.001,A.currentTime+.08);o.connect(gg);gg.connect(A.destination);o.start();o.stop(A.currentTime+.1)}
+function chime(){if(!A)return;[[659,0],[523,.45]].forEach(([f,t])=>{const o=A.createOscillator(),gg=A.createGain();o.frequency.value=f;gg.gain.setValueAtTime(.15,A.currentTime+t);gg.gain.exponentialRampToValueAtTime(.001,A.currentTime+t+.8);o.connect(gg);gg.connect(A.destination);o.start(A.currentTime+t);o.stop(A.currentTime+t+.9)})}
+function speak(t){try{const u=new SpeechSynthesisUtterance(t);u.rate=.95;u.pitch=.8;speechSynthesis.speak(u)}catch(e){}}
+// led
+const ledt=document.getElementById('ledt');let ledX=0,ledW=0;
+function led(t){ledQ.push(t)}
+function ledTick(dt){if(ledX<-ledW-20||!ledt.textContent){if(ledQ.length){ledt.textContent=ledQ.shift();ledW=ledt.offsetWidth;ledX=innerWidth}else return}ledX-=dt*140;ledt.style.left=ledX+'px'}
+// input
+const down=()=>{braking=true;if(!started)begin()},up=()=>braking=false;
+addEventListener('pointerdown',down);addEventListener('pointerup',up);addEventListener('keydown',e=>{if(e.code=='Space')down()});addEventListener('keyup',e=>{if(e.code=='Space')up()});
+function begin(){started=true;document.getElementById('start').style.display='none';braking=false;if(!AUTO)audio();led('this is the last train. the next stop is '+nextSt().name.toLowerCase())}
+if(AUTO)setTimeout(begin,300);
+function nextSt(){return ST.find(x=>x.mark>s-1)}
+// physics
+let lastClack=0;
+function step(dt){
+ if(stopped){dwell-=dt;if(dwell<=0){stopped=null;led('next stop: '+nextSt().name.toLowerCase());if(A)speak('stand clear of the closing doors please')}return}
+ const n=nextSt(),dist=n.mark-s;
+ let br=braking;if(AUTO){br=v*v/(2*1.7)>=dist-0.6&&dist<300&&dist>-1}
+ if(br)v=Math.max(0,v-1.9*dt);else v=Math.min(17,v+1.0*dt);
+ s+=v*dt;
+ if(Math.floor(s/12.5)!=lastClack&&v>1){lastClack=Math.floor(s/12.5);clack()}
+ if(noiseG)noiseG.gain.value=Math.min(.6,v/17*.6);if(hum)hum[0].frequency.value=55+v*.6;
+ const st=stAt(s);
+ if(v==0&&st&&!st.done){st.done=true;const e=Math.abs(st.mark-s);
+   if(e<6){score++;if(e<1)perfect++;stopped=st;dwell=AUTO?2.5:4.5;say(e<1?'perfect.':e<3?'good.':'close enough.');chime();
+     led(st.name.toLowerCase()+'.   '+LINES[(score*7)%LINES.length]);if(A)setTimeout(()=>speak(st.name),900)}
+   else{say('the doors stay shut.');st.done=false}}
+ if(n.done===undefined&&s>n.b+1&&!n.done){n.done=true;skipped++;say('missed '+n.name.toLowerCase()+'.');led('we did not stop at '+n.name.toLowerCase()+'. someone was waiting')}
+}
+// render
+function proj(x,y,z,cx,cy){const sc=F*H/z;return[cx+x*sc,cy-y*sc,sc]}
+function render(){
+ g.fillStyle='#000';g.fillRect(0,0,W,H);
+ const cx=W/2,cy=H*.46,camX=curveX(s),camY=curveY(s)+1.6,dx0=(curveX(s+1)-camX);
+ const far=230;let prev=null;
+ for(let z=far;z>=1.2;z-=seg){
+  const p=s+z,st=stAt(p),ox=curveX(p)-camX-dx0*z,oy=curveY(p)-camY+1.6;
+  const L=-2.3,R=st?6.5:2.3,Fl=-1.6,Ce=st?2.6:1.5,fog=Math.max(0,1-z/far);
+  const pts=[proj(ox+L,oy+Fl,z,cx,cy),proj(ox+R,oy+Fl,z,cx,cy),proj(ox+R,oy+Ce,z,cx,cy),proj(ox+L,oy+Ce,z,cx,cy)];
+  const zn=z-seg,pn=s+zn,stn=stAt(pn),oxn=curveX(pn)-camX-dx0*zn,oyn=curveY(pn)-camY+1.6;
+  if(zn>0.5){const Rn=stn?6.5:2.3,Cn=stn?2.6:1.5;
+   const q=[proj(oxn+L,oyn+Fl,zn,cx,cy),proj(oxn+Rn,oyn+Fl,zn,cx,cy),proj(oxn+Rn,oyn+Cn,zn,cx,cy),proj(oxn+L,oyn+Cn,zn,cx,cy)];
+   const band=(Math.floor(p/seg)%2);const lp=((p%16)+16)%16,glow=st?1:1+3.2*Math.exp(-Math.pow(Math.min(lp,16-lp),2)/6);
+   const quad=(a,b,c,d,col)=>{g.fillStyle=col;g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.lineTo(c[0],c[1]);g.lineTo(d[0],d[1]);g.fill()};
+   const sh=(r,gg,b,k=1)=>`rgb(${r*fog*k|0},${gg*fog*k|0},${b*fog*k|0})`;
+   if(st){quad(pts[0],pts[1],q[1],q[0],sh(70,66,60,band?1:.9));quad(pts[3],pts[0],q[0],q[3],sh(200,196,180,band?1:.94));quad(pts[1],pts[2],q[2],q[1],sh(215,210,195,band?1:.95));quad(pts[2],pts[3],q[3],q[2],sh(150,150,140));
+    // platform edge (right)
+    const e1=proj(ox+1.3,oy+Fl+1.1,z,cx,cy),e2=proj(oxn+1.3,oyn+Fl+1.1,zn,cx,cy),f1=proj(ox+R,oy+Fl+1.1,z,cx,cy),f2=proj(oxn+Rn,oyn+Fl+1.1,zn,cx,cy),b1=proj(ox+1.3,oy+Fl,z,cx,cy),b2=proj(oxn+1.3,oyn+Fl,zn,cx,cy);
+    quad(e1,f1,f2,e2,sh(120,112,100));quad(b1,e1,e2,b2,sh(40,40,40));
+    const y1=proj(ox+1.3,oy+Fl+1.1,z,cx,cy),y2=proj(oxn+1.3,oyn+Fl+1.1,zn,cx,cy);g.strokeStyle=sh(230,200,40);g.lineWidth=Math.max(1,y1[2]*.25);g.beginPath();g.moveTo(y1[0],y1[1]);g.lineTo(y2[0],y2[1]);g.stroke();
+   }else{quad(pts[0],pts[1],q[1],q[0],sh(14,12,10,(band?1:.8)*glow));quad(pts[3],pts[0],q[0],q[3],sh(16,14,12,(band?1:.85)*glow));quad(pts[1],pts[2],q[2],q[1],sh(11,11,11,(band?1:.85)*(1+(glow-1)*.4)));quad(pts[2],pts[3],q[3],q[2],sh(8,8,8,glow))}
+   // rails
+   for(const rx of[-.72,.72]){const a=proj(ox+rx,oy+Fl,z,cx,cy),b=proj(oxn+rx,oyn+Fl,zn,cx,cy);g.strokeStyle=sh(150,140,130);g.lineWidth=Math.max(1,a[2]*.07);g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.stroke()}
+   // ties
+   if(Math.floor(p)%2==0){const a=proj(ox-1,oy+Fl,z,cx,cy),b=proj(ox+1,oy+Fl,z,cx,cy);g.strokeStyle=sh(34,28,22);g.lineWidth=Math.max(1,a[2]*.06);g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.stroke()}
+  }
+  // tunnel lights & signals
+  const pi=Math.floor(p);
+  if(!st&&pi%16==0&&p-pi<seg){const a=proj(ox-2.2,oy+.6,z,cx,cy),r=Math.max(1.5,a[2]*.12);const gr=g.createRadialGradient(a[0],a[1],0,a[0],a[1],r*6);gr.addColorStop(0,`rgba(255,240,200,${fog})`);gr.addColorStop(1,'rgba(255,200,120,0)');g.fillStyle=gr;g.fillRect(a[0]-r*6,a[1]-r*6,r*12,r*12)}
+  if(!st&&pi%211==0&&p-pi<seg){const a=proj(ox+2.0,oy+.2,z,cx,cy),r=Math.max(2,a[2]*.1),nx=nextSt(),red=(nx.mark-p)<120;g.fillStyle='#111';g.fillRect(a[0]-r*1.4,a[1]-r*1.4,r*2.8,r*5);const col=red?'255,40,30':'40,255,90';const gr=g.createRadialGradient(a[0],a[1],0,a[0],a[1],r*5);gr.addColorStop(0,`rgba(${col},${fog})`);gr.addColorStop(1,`rgba(${col},0)`);g.fillStyle=gr;g.fillRect(a[0]-r*5,a[1]-r*5,r*10,r*10)}
+  if(st){
+   if(pi%10==0&&p-pi<seg){const a=proj(ox+1.5,oy+Ce-.05,z,cx,cy),b=proj(ox+5.5,oy+Ce-.05,z,cx,cy);g.strokeStyle=`rgba(255,255,240,${fog})`;g.lineWidth=Math.max(1,a[2]*.08);g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.stroke()}
+   if(pi%16==4&&p-pi<seg){const a=proj(ox+6.4,oy+1.25,z,cx,cy),sc=a[2];if(sc>2){const w=st.name.length*.62+.8;const tl=proj(ox+6.4,oy+1.6,z,cx,cy);
+     g.save();g.fillStyle=`rgb(${20*fog|0},${20*fog|0},${20*fog|0})`;const hh=(1.6-0.95)*sc;g.fillRect(a[0]-w*sc*.5,tl[1],w*sc*.5*2*.5*2,hh);
+     g.fillStyle=`rgba(255,255,255,${fog})`;g.font=`${Math.max(6,sc*.5)|0}px Helvetica,Arial,sans-serif`;g.textBaseline='middle';g.fillText(st.name,a[0]-w*sc*.5+sc*.25,tl[1]+hh/2);g.restore()}}
+   if(Math.abs(p-st.mark)<seg/2){const a=proj(ox-1.1,oy+Fl+.01,z,cx,cy),b=proj(ox+1.1,oy+Fl+.01,z,cx,cy);g.strokeStyle=`rgba(255,30,30,${fog})`;g.lineWidth=Math.max(2,a[2]*.18);g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.stroke()}
+   if(st===stopped&&z<40&&pi%9==0&&p-pi<seg){const a=proj(ox+2.4+((pi*7)%30)/10,oy+Fl+1.1,z,cx,cy);g.fillStyle=`rgba(20,20,30,${fog})`;g.fillRect(a[0]-a[2]*.22,a[1]-a[2]*1.7,a[2]*.44,a[2]*1.7);g.beginPath();g.arc(a[0],a[1]-a[2]*1.85,a[2]*.2,0,7);g.fill()}
+  }
+ }
+ // cab frame
+ g.fillStyle='#050505';g.fillRect(0,H*.86,W,H*.14);g.fillRect(0,0,W*.04,H);g.fillRect(W*.96,0,W*.04,H);
+ g.fillStyle='rgba(255,255,255,.025)';g.beginPath();g.moveTo(W*.1,0);g.lineTo(W*.35,0);g.lineTo(W*.15,H*.86);g.lineTo(W*.04,H*.86);g.fill();
+}
+const spd=document.getElementById('spd'),prog=document.getElementById('prog'),mark=document.getElementById('mark'),sc=document.getElementById('score');
+let last=performance.now();
+function loop(t){const dt=Math.min(.05,(t-last)/1000);last=t;if(started)step(dt);render();ledTick(dt);
+ const n=nextSt(),d=n.mark-s;spd.textContent=(v*2.237|0)+' mph'+(braking||AUTO&&v<16.9?' · brake':'');
+ prog.style.width=Math.max(0,Math.min(100,100-d/3))+'%';mark.style.left='100%';sc.textContent=score+' stops · '+perfect+' perfect · '+skipped+' missed';
+ if(msgT>0){msgT-=dt;if(msgT<=0)msg.textContent=''}requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+</script></body></html>
