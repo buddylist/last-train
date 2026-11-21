@@ -39,13 +39,13 @@ let s=0,v=0,braking=false,stopped=null,score=0,skipped=0,dwell=0,started=false,t
 const msg=document.getElementById('msg');let msgT=0;function say(t,d=2.5){msg.textContent=t;msgT=d}
 // audio
 let A=null,hum,rumble,rg,noiseG;
-function audio(){A=new (window.AudioContext||window.webkitAudioContext)();const m=A.createGain();m.gain.value=.5;m.connect(A.destination);
+function audio(){A=new (window.AudioContext||window.webkitAudioContext)();const m=A.createGain();m.gain.value=.35;m.connect(A.destination);
  hum=[55,110.5,164].map((f,i)=>{const o=A.createOscillator(),gg=A.createGain();o.frequency.value=f;gg.gain.value=[.05,.025,.01][i];o.connect(gg);gg.connect(m);o.start();return o});
  const b=A.createBuffer(1,A.sampleRate*2,A.sampleRate),d=b.getChannelData(0);let l=0;for(let i=0;i<d.length;i++){l=(l+.02*(Math.random()*2-1))/1.02;d[i]=l*3}
  const n=A.createBufferSource();n.buffer=b;n.loop=true;const f=A.createBiquadFilter();f.type='lowpass';f.frequency.value=400;noiseG=A.createGain();noiseG.gain.value=0;n.connect(f);f.connect(noiseG);noiseG.connect(m);n.start()}
-function clack(){if(!A)return;const o=A.createOscillator(),gg=A.createGain();o.type='square';o.frequency.value=70;gg.gain.setValueAtTime(.08,A.currentTime);gg.gain.exponentialRampToValueAtTime(.001,A.currentTime+.08);o.connect(gg);gg.connect(A.destination);o.start();o.stop(A.currentTime+.1)}
-function chime(){if(!A)return;[[659,0],[523,.45]].forEach(([f,t])=>{const o=A.createOscillator(),gg=A.createGain();o.frequency.value=f;gg.gain.setValueAtTime(.15,A.currentTime+t);gg.gain.exponentialRampToValueAtTime(.001,A.currentTime+t+.8);o.connect(gg);gg.connect(A.destination);o.start(A.currentTime+t);o.stop(A.currentTime+t+.9)})}
-function speak(t){try{const u=new SpeechSynthesisUtterance(t);u.rate=.95;u.pitch=.8;speechSynthesis.speak(u)}catch(e){}}
+function clack(){if(!A)return;const o=A.createOscillator(),gg=A.createGain();o.type='square';o.frequency.value=70;gg.gain.setValueAtTime(.025,A.currentTime);gg.gain.exponentialRampToValueAtTime(.001,A.currentTime+.08);o.connect(gg);gg.connect(A.destination);o.start();o.stop(A.currentTime+.1)}
+function chime(){if(!A)return;[[659,0],[523,.45]].forEach(([f,t])=>{const o=A.createOscillator(),gg=A.createGain();o.frequency.value=f;gg.gain.setValueAtTime(.035,A.currentTime+t);gg.gain.exponentialRampToValueAtTime(.001,A.currentTime+t+.8);o.connect(gg);gg.connect(A.destination);o.start(A.currentTime+t);o.stop(A.currentTime+t+.9)})}
+function speak(t){try{const u=new SpeechSynthesisUtterance(t);u.volume=.45;u.rate=.95;u.pitch=.8;speechSynthesis.speak(u)}catch(e){}}
 // led
 const ledt=document.getElementById('ledt');let ledX=0,ledW=0;
 function led(t){ledQ.push(t)}
